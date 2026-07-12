@@ -15,5 +15,9 @@ psearch print | fzf --preview 'psearch preview {}'
 
 | Key | Action |
 |-----|--------|
-| `enter`  | print the selected package and exit |
+| `enter`  | install the selection (`sudo emerge -av`) |
+| `tab`    | multi-select — enter installs everything marked |
+| `ctrl-p` | pretend (`emerge -pv`, paged) |
+| `ctrl-u` | local USE flags (`equery uses`, falls back to `emerge -pv`) |
 | `ctrl-s` | open the ebuild source (gitweb) in browser |
+| `esc` / `ctrl-c` | quit |
