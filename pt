@@ -18,6 +18,7 @@
 #   PT_SUDO   privilege escalation command (default: sudo, else doas)
 #   PAGER     pager for ctrl-p / ctrl-u    (default: less; -R is added via $LESS)
 #   BROWSER   browser for ctrl-s           (default: xdg-open)
+#   PT_PREVIEW fzf preview-window spec     (default: right,55%,wrap)
 set -euo pipefail
 
 PSEARCH=${PSEARCH:-psearch}
@@ -98,15 +99,6 @@ ctrl-u - local USE flags
 ctrl-s - open ebuild source
 esc    - quit"
 
-# shellcheck disable=SC2016
-preview_window='
-	if [[ ${FZF_COLS:-$COLUMNS} -lt 130 ]]; then
-		echo "+change-preview-window(wrap,up)"
-	else
-		echo "+change-preview-window(wrap)"
-	fi
-'
-
 selection=$("$PSEARCH" print | fzf \
 	--multi \
 	--query="${*:-}" \
@@ -117,7 +109,7 @@ selection=$("$PSEARCH" print | fzf \
 	--header-border \
 	--header-label="Help" \
 	--preview="$PSEARCH preview {}" \
-	--bind="resize,start:transform:$preview_window" \
+	--preview-window="${PT_PREVIEW:-right,55%,wrap}" \
 	--bind="ctrl-p:execute($self --pretend {+})" \
 	--bind="ctrl-u:execute($self --uses {+})" \
 	--bind="ctrl-s:execute-silent($self --source {+})" \
