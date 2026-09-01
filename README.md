@@ -24,11 +24,13 @@ Overrides: `PT_SUDO` (default `sudo`, falls back to `doas`), `PAGER`, `BROWSER`,
 
 ### Keybindings (`pt`)
 
+Every action operates on the atoms marked with `tab`, or on the hovered atom if nothing is marked.
+
 | Key | Action |
 |-----|--------|
-| `enter`  | install the selection (`sudo emerge -av`) |
-| `tab`    | multi-select — enter installs everything marked |
-| `ctrl-p` | pretend (`emerge -pv`, paged) |
+| `enter`  | install (`sudo emerge -av`, or `doas` when sudo is absent) |
+| `tab`    | mark / unmark for multi-select |
+| `ctrl-p` | pretend (`emerge -pv`, coloured, paged) |
 | `ctrl-u` | local USE flags (`equery uses`, falls back to `emerge -pv`) |
-| `ctrl-s` | open the ebuild source (gitweb) in browser |
+| `ctrl-s` | open the ebuild source (gitweb) in `$BROWSER` |
 | `esc` / `ctrl-c` | quit |

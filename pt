@@ -3,24 +3,27 @@
 #
 #   pt [initial query]
 #
-# keys (also shown in the fzf header):
-#   enter   install the selection(s)      ($PT_SUDO emerge -av)
-#   tab     toggle multi-select
+# keys (shown in the fzf header):
+#   enter   install the marked atoms      ($PT_SUDO emerge -av)
+#   tab     mark / unmark an atom (multi-select)
 #   ctrl-p  pretend                       (emerge -pv, paged)
 #   ctrl-u  local USE flags               (equery uses, falls back to emerge -pv)
 #   ctrl-s  open the ebuild source in the browser
 #   esc     quit
 #
+# every action operates on the marked atoms, or on the hovered atom if none are marked.
+#
 # env:
 #   PSEARCH   psearch binary               (default: psearch on $PATH)
 #   PT_SUDO   privilege escalation command (default: sudo, else doas)
-#   PAGER     pager for ctrl-p / ctrl-u    (default: less -R)
+#   PAGER     pager for ctrl-p / ctrl-u    (default: less; -R is added via $LESS)
 #   BROWSER   browser for ctrl-s           (default: xdg-open)
 set -euo pipefail
 
 PSEARCH=${PSEARCH:-psearch}
-PAGER=${PAGER:-less -R}
+PAGER=${PAGER:-less}
 BROWSER=${BROWSER:-xdg-open}
+LESS=${LESS:--R}
 
 if [ -z "${PT_SUDO:-}" ]; then
 	if command -v sudo >/dev/null 2>&1; then
@@ -31,7 +34,53 @@ if [ -z "${PT_SUDO:-}" ]; then
 		PT_SUDO=
 	fi
 fi
-export PSEARCH PAGER BROWSER PT_SUDO
+export PSEARCH PAGER BROWSER LESS PT_SUDO
+
+# fzf runs binds through $SHELL -c; make sure that is a POSIX shell (not fish/nu)
+case "$(basename "${SHELL:-bash}")" in
+bash | zsh | sh) ;;
+*) export SHELL=bash ;;
+esac
+
+# run a command on a pseudo-terminal so tools that only colour a tty keep their colours
+with_tty() {
+	if command -v script >/dev/null 2>&1; then
+		script -qec "$*" /dev/null
+	else
+		"$@"
+	fi
+}
+
+# --- internal subcommands, invoked by the fzf binds -------------------------
+case "${1:-}" in
+--pretend)
+	shift
+	emerge --color=y -pv "$@" 2>&1 | $PAGER
+	exit 0
+	;;
+--uses)
+	shift
+	{
+		for atom in "$@"; do
+			if command -v equery >/dev/null 2>&1; then
+				with_tty equery uses "$atom"
+			else
+				emerge --color=y -pv "$atom"
+			fi
+			echo
+		done
+	} 2>&1 | $PAGER
+	exit 0
+	;;
+--source)
+	shift
+	for atom in "$@"; do
+		"$PSEARCH" source "$atom" | xargs -r "$BROWSER" >/dev/null 2>&1 &
+	done
+	exit 0
+	;;
+esac
+# ---------------------------------------------------------------------------
 
 for dep in "$PSEARCH" fzf emerge; do
 	command -v "$dep" >/dev/null 2>&1 || {
@@ -40,20 +89,38 @@ for dep in "$PSEARCH" fzf emerge; do
 	}
 done
 
-# equery lives in app-portage/gentoolkit and may not be installed
-uses_cmd='if command -v equery >/dev/null 2>&1; then equery uses {}; else emerge -pv {}; fi'
+self=$(readlink -f "$0")
 
-header='enter:install  tab:select  ^p:pretend  ^u:use flags  ^s:source  esc:quit'
+header="enter  - install marked (or hovered)
+tab    - mark / unmark
+ctrl-p - pretend (emerge -pv)
+ctrl-u - local USE flags
+ctrl-s - open ebuild source
+esc    - quit"
+
+# shellcheck disable=SC2016
+preview_window='
+	if [[ ${FZF_COLS:-$COLUMNS} -lt 130 ]]; then
+		echo "+change-preview-window(wrap,up)"
+	else
+		echo "+change-preview-window(wrap)"
+	fi
+'
 
 selection=$("$PSEARCH" print | fzf \
 	--multi \
 	--query="${*:-}" \
+	--layout=reverse \
+	--scheme=path \
 	--header="$header" \
+	--header-first \
+	--header-border \
+	--header-label="Help" \
 	--preview="$PSEARCH preview {}" \
-	--preview-window=right:60%:wrap \
-	--bind="ctrl-p:execute(emerge -pv {+} 2>&1 | $PAGER)" \
-	--bind="ctrl-u:execute(($uses_cmd) 2>&1 | $PAGER)" \
-	--bind="ctrl-s:execute-silent($BROWSER \"\$($PSEARCH source {})\" >/dev/null 2>&1 &)" \
+	--bind="resize,start:transform:$preview_window" \
+	--bind="ctrl-p:execute($self --pretend {+})" \
+	--bind="ctrl-u:execute($self --uses {+})" \
+	--bind="ctrl-s:execute-silent($self --source {+})" \
 	--bind="esc:abort" \
 ) || exit 0
 
