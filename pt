@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# pt - portage-search-tv: fuzzy-search portage and act on the selection.
+#
+#   pt [initial query]
+#
+# keys (also shown in the fzf header):
+#   enter   install the selection(s)      ($PT_SUDO emerge -av)
+#   tab     toggle multi-select
+#   ctrl-p  pretend                       (emerge -pv, paged)
+#   ctrl-u  local USE flags               (equery uses, falls back to emerge -pv)
+#   ctrl-s  open the ebuild source in the browser
+#   esc     quit
+#
+# env:
+#   PSEARCH   psearch binary               (default: psearch on $PATH)
+#   PT_SUDO   privilege escalation command (default: sudo, else doas)
+#   PAGER     pager for ctrl-p / ctrl-u    (default: less -R)
+#   BROWSER   browser for ctrl-s           (default: xdg-open)
+set -euo pipefail
+
+PSEARCH=${PSEARCH:-psearch}
+PAGER=${PAGER:-less -R}
+BROWSER=${BROWSER:-xdg-open}
+
+if [ -z "${PT_SUDO:-}" ]; then
+	if command -v sudo >/dev/null 2>&1; then
+		PT_SUDO=sudo
+	elif command -v doas >/dev/null 2>&1; then
+		PT_SUDO=doas
+	else
+		PT_SUDO=
+	fi
+fi
+export PSEARCH PAGER BROWSER PT_SUDO
+
+for dep in "$PSEARCH" fzf emerge; do
+	command -v "$dep" >/dev/null 2>&1 || {
+		echo "pt: missing dependency: $dep" >&2
+		exit 1
+	}
+done
+
+# equery lives in app-portage/gentoolkit and may not be installed
+uses_cmd='if command -v equery >/dev/null 2>&1; then equery uses {}; else emerge -pv {}; fi'
+
+header='enter:install  tab:select  ^p:pretend  ^u:use flags  ^s:source  esc:quit'
+
+selection=$("$PSEARCH" print | fzf \
+	--multi \
+	--query="${*:-}" \
+	--header="$header" \
+	--preview="$PSEARCH preview {}" \
+	--preview-window=right:60%:wrap \
+	--bind="ctrl-p:execute(emerge -pv {+} 2>&1 | $PAGER)" \
+	--bind="ctrl-u:execute(($uses_cmd) 2>&1 | $PAGER)" \
+	--bind="ctrl-s:execute-silent($BROWSER \"\$($PSEARCH source {})\" >/dev/null 2>&1 &)" \
+	--bind="esc:abort" \
+) || exit 0
+
+[ -n "$selection" ] || exit 0
+
+mapfile -t atoms <<<"$selection"
+exec $PT_SUDO emerge -av "${atoms[@]}"
